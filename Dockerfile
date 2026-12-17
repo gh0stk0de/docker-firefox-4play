@@ -99,8 +99,8 @@ RUN \
     git clone https://git.lolcat.ca/lolcat/4get.git /opt/4get
 
 # Allow the 4play password to be configured at runtime.
-RUN sed -i 's/var password = "cnc";/var password = process.env.FOURPLAY_SERVER_PASS || "cnc";/' /opt/4get/extra/4play/page-render.js
-RUN sed -i 's/var password = "cnc";/var password = process.env.FOURPLAY_SERVER_PASS || "cnc";/' /opt/4get/extra/4play/config.json
+#RUN sed -i 's/var password = "cnc";/var password = process.env.FOURPLAY_SERVER_PASS || "cnc";/' /opt/4get/extra/4play/page-render.js
+
 # Install 4play dependencies.
 WORKDIR /opt/4get/extra/4play
 
@@ -138,13 +138,19 @@ COPY rootfs/ /
 
 
 # Create 4play startup script.
-RUN cat > /start4play.sh <<'EOF' && \
-    chmod +x /start4play.sh
+RUN cat > /start4play.sh <<'EOF'
 #!/bin/sh
-cd /opt/4get/extra/4play || exit 1
+set -e
+cd /opt/4get/extra/4play
 export NODE_ENV=production
+
+password=$(node -p 'JSON.stringify(process.env.FOURPLAY_SERVER_PASS || "cnc")')
+password=$(printf '%s' "$password" | sed 's/[\\&@]/\\&/g')
+sed -i -E 's@^([[:space:]]*"password"[[:space:]]*:[[:space:]]*)"([^"\\]|\\.)*"([[:space:]]*,?[[:space:]]*)$@\1'"$password"'\3@' config.json
+
 exec /usr/local/bin/nodemon /opt/4get/extra/4play/page-render.js
 EOF
+RUN chmod +x /start4play.sh
 
 # Start 4play alongside Firefox.
 RUN sed -i '/^exec \/usr\/bin\/firefox "\$@" >>/i \
