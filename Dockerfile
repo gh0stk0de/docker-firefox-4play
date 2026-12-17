@@ -100,7 +100,7 @@ RUN \
 
 # Allow the 4play password to be configured at runtime.
 RUN sed -i 's/var password = "cnc";/var password = process.env.FOURPLAY_SERVER_PASS || "cnc";/' /opt/4get/extra/4play/page-render.js
-
+RUN sed -i 's/var password = "cnc";/var password = process.env.FOURPLAY_SERVER_PASS || "cnc";/' /opt/4get/extra/4play/config.json
 # Install 4play dependencies.
 WORKDIR /opt/4get/extra/4play
 
