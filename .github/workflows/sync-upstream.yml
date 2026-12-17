@@ -30,56 +30,46 @@ jobs:
           git remote add upstream https://github.com/jlesage/docker-firefox.git
           git fetch upstream master
 
-      - name: Check for changes that need review
+      - name: Merge upstream while keeping fork files unchanged
         shell: bash
         run: |
-          python3 <<'PY'
-          import subprocess
-          import sys
-
-          def git(*args):
-              return subprocess.check_output(["git", *args])
-
-          def changed_files(base, target):
-              output = git(
-                  "diff", "--name-only", "--no-renames", "-z",
-                  base, target, "--"
-              )
-              return {
-                  item.decode("utf-8", errors="surrogateescape")
-                  for item in output.split(b"\0")
-                  if item
-              }
-
-          base = git("merge-base", "HEAD", "upstream/master").decode().strip()
-          local_changes = changed_files(base, "HEAD")
-          upstream_changes = changed_files(base, "upstream/master")
-
-          # Files added or modified by this fork, compared with the common ancestor.
-          protected_files = {
-              ".github/workflows/build-image.yml",
-              ".github/workflows/sync-upstream.yml",
-              "Dockerfile",
-              "README.md",
-              "rootfs/etc/services.d/4play/run",
-          }
-
-          needs_review = (
-              (local_changes & upstream_changes)
-              | (protected_files & upstream_changes)
+          protected=(
+            .github/workflows/build-image.yml
+            .github/workflows/sync-upstream.yml
+            Dockerfile
+            README.md
+            rootfs/etc/services.d/4play/run
           )
 
-          if needs_review:
-              print("Sync stopped: review upstream changes to these files:")
-              for path in sorted(needs_review):
-                  print(f"  - {path}")
-              sys.exit(1)
+          before=$(git rev-parse HEAD)
+          upstream=$(git rev-parse upstream/master)
+          if git merge-base --is-ancestor "$upstream" "$before"; then
+            echo "Already synced."
+            exit 0
+          fi
 
-          print("No protected or overlapping files changed upstream.")
-          PY
+          # Pause before committing, including when the merge is clean.
+          if ! git -c rerere.enabled=false merge --no-ff --no-commit "$upstream"; then
+            if [[ "$(git rev-parse -q --verify MERGE_HEAD)" != "$upstream" ]]; then
+              echo "Git could not start the merge."
+              exit 1
+            fi
+          fi
 
-      - name: Merge upstream
-        run: git merge upstream/master --no-edit
+          # Restore the fork versions in both the index and working tree.
+          git restore --source="$before" --staged --worktree -- "${protected[@]}"
+
+          unresolved=$(git diff --name-only --diff-filter=U)
+          if [[ -n "$unresolved" ]]; then
+            printf 'Unresolved conflicts outside the protected list:\n%s\n' "$unresolved"
+            git merge --abort
+            exit 1
+          fi
+
+          git diff --cached --exit-code "$before" -- "${protected[@]}"
+          git diff --cached --stat
+          git commit -m "Sync upstream while preserving fork files"
 
       - name: Push changes to my repository
         run: git push origin master
+
