@@ -4,7 +4,6 @@ on:
   schedule:
     # Every Sunday at 4:00 AM UTC
     - cron: "0 4 * * 0"
-
   workflow_dispatch:
 
 permissions:
@@ -18,6 +17,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: master
           fetch-depth: 0
 
       - name: Configure Git
@@ -25,19 +25,61 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Add upstream repository
-        run: |
-          git remote add upstream https://github.com/jlesage/docker-firefox.git
-
       - name: Fetch upstream
         run: |
+          git remote add upstream https://github.com/jlesage/docker-firefox.git
           git fetch upstream master
 
-      - name: Merge upstream
+      - name: Check for changes that need review
+        shell: bash
         run: |
-          git checkout master
-          git merge upstream/master --no-edit
+          python3 <<'PY'
+          import subprocess
+          import sys
 
-      - name: Push changes
-        run: |
-          git push origin master
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+          def changed_files(base, target):
+              output = git(
+                  "diff", "--name-only", "--no-renames", "-z",
+                  base, target, "--"
+              )
+              return {
+                  item.decode("utf-8", errors="surrogateescape")
+                  for item in output.split(b"\0")
+                  if item
+              }
+
+          base = git("merge-base", "HEAD", "upstream/master").decode().strip()
+          local_changes = changed_files(base, "HEAD")
+          upstream_changes = changed_files(base, "upstream/master")
+
+          # Files added or modified by this fork, compared with the common ancestor.
+          protected_files = {
+              ".github/workflows/build-image.yml",
+              ".github/workflows/sync-upstream.yml",
+              "Dockerfile",
+              "README.md",
+              "rootfs/etc/services.d/4play/run",
+          }
+
+          needs_review = (
+              (local_changes & upstream_changes)
+              | (protected_files & upstream_changes)
+          )
+
+          if needs_review:
+              print("Sync stopped: review upstream changes to these files:")
+              for path in sorted(needs_review):
+                  print(f"  - {path}")
+              sys.exit(1)
+
+          print("No protected or overlapping files changed upstream.")
+          PY
+
+      - name: Merge upstream
+        run: git merge upstream/master --no-edit
+
+      - name: Push changes to my repository
+        run: git push origin master
