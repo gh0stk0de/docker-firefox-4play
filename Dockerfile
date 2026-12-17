@@ -137,6 +137,10 @@ RUN \
 COPY rootfs/ /
 
 
+# Keep the default config in the image. Write the live config at startup.
+RUN mv /opt/4get/extra/4play/config.json /opt/4get/extra/4play/config.default.json && \
+    ln -s /tmp/4play-runtime/config.json /opt/4get/extra/4play/config.json
+
 # Create 4play startup script.
 RUN cat > /start4play.sh <<'EOF'
 #!/bin/sh
@@ -144,9 +148,16 @@ set -e
 cd /opt/4get/extra/4play
 export NODE_ENV=production
 
-password=$(node -p 'JSON.stringify(process.env.FOURPLAY_SERVER_PASS || "cnc")')
-password=$(printf '%s' "$password" | sed 's/[\\&@]/\\&/g')
-sed -i -E 's@^([[:space:]]*"password"[[:space:]]*:[[:space:]]*)"([^"\\]|\\.)*"([[:space:]]*,?[[:space:]]*)$@\1'"$password"'\3@' config.json
+(
+    umask 077
+    mkdir -p /tmp/4play-runtime
+    node <<'NODE'
+const fs = require("node:fs");
+const config = JSON.parse(fs.readFileSync("config.default.json", "utf8"));
+config.password = process.env.FOURPLAY_SERVER_PASS || "cnc";
+fs.writeFileSync("/tmp/4play-runtime/config.json", JSON.stringify(config, null, 2) + "\n");
+NODE
+)
 
 exec /usr/local/bin/nodemon /opt/4get/extra/4play/page-render.js
 EOF
