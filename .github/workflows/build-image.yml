@@ -3,7 +3,7 @@ name: Build Firefox + 4play
 on:
   push:
     branches:
-      - main
+      - master
   schedule:
     # Rebuild every Sunday at 04:00 UTC
     - cron: "0 4 * * 0"
